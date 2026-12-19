@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Книга — Главы</title>
+    <style>
+        :root {
+            --bg-stone: #171615;
+            --btn-stone: #23211f;
+            --btn-stone-hover: #2b2926;
+            --border-stone: #383532;
+            --accent-warm: #c89d6c;
+            --text-main: #dcd8d3;
+            --text-muted: #8a847d;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-stone);
+            background-image:
+                    radial-gradient(ellipse at 25% 15%, rgba(255, 248, 238, 0.035) 0%, transparent 50%),
+                    radial-gradient(ellipse at 75% 85%, rgba(0, 0, 0, 0.45) 0%, transparent 55%),
+                    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.06'/%3E%3C/svg%3E");
+            color: var(--text-main);
+            font-family: Georgia, 'Times New Roman', serif;
+            min-height: 100vh;
+            padding: 48px 15vw;
+            overflow-x: hidden;
+        }
+
+        .container {
+            width: 100%;
+            position: relative;
+        }
+
+        /* Панель резервного копирования сверху */
+        .top-bar {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-bottom: 18px;
+            transition: opacity 0.4s ease;
+        }
+
+        .top-bar.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .tool-btn {
+            background-color: rgba(35, 33, 31, 0.8);
+            border: 1px solid var(--border-stone);
+            color: var(--text-muted);
+            font-family: 'Segoe UI', Roboto, sans-serif;
+            font-size: 0.78rem;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .tool-btn:hover {
+            border-color: var(--accent-warm);
+            color: var(--text-main);
+        }
+
+        /* Сетка: 10 плиток в ряд */
+        .chapters-grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 10px;
+            transition: opacity 0.5s ease;
+        }
+
+        /* Плитка главы: номер + название */
+        .chapter-btn {
+            position: relative;
+            aspect-ratio: 16 / 10;
+            width: 100%;
+            padding: 6px 6px;
+            background-color: var(--btn-stone);
+            background-image:
+                    linear-gradient(160deg, rgba(255, 250, 240, 0.05) 0%, rgba(0, 0, 0, 0.28) 100%),
+                    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.04) 0%, transparent 55%),
+                    url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='btnGrain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23btnGrain)' opacity='0.09'/%3E%3C/svg%3E");
+            border: 1px solid var(--border-stone);
+            border-radius: 4px;
+            color: var(--text-main);
+            font-family: 'Segoe UI', Roboto, sans-serif;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            overflow: hidden;
+            box-shadow:
+                    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+                    inset 0 -2px 4px rgba(0, 0, 0, 0.45),
+                    0 3px 6px rgba(0, 0, 0, 0.45);
+            transition:
+                    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+                    opacity 0.5s ease,
+                    background-color 0.25s ease,
+                    border-color 0.25s ease,
+                    box-shadow 0.25s ease,
+                    color 0.25s ease;
+            user-select: none;
+        }
+
+        /* Индикатор, если в главе уже написан текст */
+        .chapter-btn.has-content::after {
+            content: '';
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background-color: var(--accent-warm);
+            opacity: 0.7;
+        }
+
+        .chapter-num {
+            font-size: 0.92rem;
+            font-weight: 700;
+            line-height: 1.1;
+            color: var(--text-main);
+        }
+
+        .chapter-btn:hover .chapter-num,
+        .chapter-btn.active .chapter-num {
+            color: var(--accent-warm);
+        }
+
+        .chapter-label {
+            font-size: 0.68rem;
+            font-weight: 400;
+            line-height: 1.15;
+            color: var(--text-muted);
+            width: 100%;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            padding: 0 2px;
+        }
+
+        .chapter-btn.has-title .chapter-label {
+            color: #bdb6ae;
+        }
+
+        .chapter-btn:hover {
+            background-color: var(--btn-stone-hover);
+            border-color: var(--accent-warm);
+            box-shadow:
+                    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+                    0 4px 12px rgba(0, 0, 0, 0.6);
+        }
+
+        /* Остальные кнопки плавно пропадают за 0.5s */
+        .chapters-grid.reading-mode .chapter-btn:not(.active) {
+            opacity: 0;
+            pointer-events: none;
+            transform: scale(0.9);
+        }
+
+        /* Активная кнопка уползает вверх посередине за 0.5s */
+        .chapter-btn.active {
+            z-index: 10;
+            background-color: var(--btn-stone-hover);
+            border-color: var(--accent-warm);
+            box-shadow:
+                    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+                    0 8px 22px rgba(0, 0, 0, 0.7);
+            transform: translate(var(--tx, 0px), var(--ty, 0px)) scale(1.25);
+        }
+
+        /* Карточка открытой главы */
+        .reader-box {
+            position: absolute;
+            top: 110px;
+            left: 0;
+            width: 100%;
+            background-color: #1d1b19;
+            background-image:
+                    linear-gradient(180deg, rgba(255, 250, 242, 0.025) 0%, rgba(0, 0, 0, 0.2) 100%),
+                    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='paperGrain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23paperGrain)' opacity='0.055'/%3E%3C/svg%3E");
+            border: 1px solid #35312d;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+            border-radius: 6px;
+            padding: 28px 32px;
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(16px);
+            transition: opacity 0.5s ease, transform 0.5s ease;
+        }
+
+        .reader-box.visible {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateY(0);
+        }
+
+        .reader-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 18px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .reader-title-wrap {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            flex: 1;
+        }
+
+        .reader-chapter-prefix {
+            font-family: 'Segoe UI', Roboto, sans-serif;
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            white-space: nowrap;
+            user-select: none;
+        }
+
+        /* Редактируемое название главы */
+        .reader-title {
+            flex: 1;
+            font-size: 1.45rem;
+            font-weight: 600;
+            color: var(--accent-warm);
+            outline: none;
+            border-radius: 4px;
+            padding: 4px 8px;
+            border: 1px solid transparent;
+            transition: border-color 0.2s ease, background-color 0.2s ease;
+        }
+
+        .reader-title:hover {
+            border-color: rgba(200, 157, 108, 0.25);
+        }
+
+        .reader-title:focus {
+            background-color: rgba(0, 0, 0, 0.28);
+            border-color: rgba(200, 157, 108, 0.55);
+        }
+
+        .reader-title:empty::before {
+            content: 'Введите название главы...';
+            color: var(--text-muted);
+            font-weight: 400;
+        }
+
+        .reader-meta {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-shrink: 0;
+            font-family: 'Segoe UI', Roboto, sans-serif;
+        }
+
+        .save-status {
+            font-size: 0.8rem;
+            color: #9ab88d;
+            min-width: 85px;
+            text-align: right;
+        }
+
+        .close-hint {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        /* Редактируемый текст главы */
+        .reader-content {
+            min-height: 320px;
+            font-size: 1.12rem;
+            line-height: 1.75;
+            color: var(--text-main);
+            white-space: pre-wrap;
+            outline: none;
+            padding: 14px 16px;
+            border-radius: 5px;
+            background-color: rgba(16, 15, 14, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            transition: border-color 0.2s ease, background-color 0.2s ease;
+        }
+
+        .reader-content:hover {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .reader-content:focus {
+            background-color: rgba(16, 15, 14, 0.72);
+            border-color: rgba(200, 157, 108, 0.4);
+        }
+
+        .reader-content:empty::before {
+            content: 'Нажмите сюда, чтобы написать или отредактировать текст главы...';
+            color: var(--text-muted);
+            font-style: italic;
+        }
+
+        @media (max-width: 1100px) {
+            body {
+                padding: 32px 6vw;
+            }
+            .chapters-grid {
+                grid-template-columns: repeat(5, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="top-bar" id="topBar">
+        <button class="tool-btn" id="exportBtn" title="Скачать резервную копию всех глав">Скачать бэкап (.json)</button>
+        <button class="tool-btn" id="importBtn" title="Восстановить главы из файла">Загрузить бэкап</button>
+        <input type="file" id="importFile" accept=".json" style="display: none;">
+    </div>
+
+    <div class="chapters-grid" id="grid"></div>
+
+    <div class="reader-box" id="readerBox">
+        <div class="reader-header">
+            <div class="reader-title-wrap">
+                <span class="reader-chapter-prefix" id="readerPrefix">Глава 1:</span>
+                <h2 class="reader-title" id="readerTitle" contenteditable="true" spellcheck="true"></h2>
+            </div>
+            <div class="reader-meta">
+                <span class="save-status" id="saveStatus"></span>
+                <span class="close-hint">Нажмите на плитку главы сверху, чтобы вернуться</span>
+            </div>
+        </div>
+        <div class="reader-content" id="readerContent" contenteditable="true" spellcheck="true"></div>
+    </div>
+</div>
+
+<script>
+    const TOTAL_CHAPTERS = 50;
+    const STORAGE_KEY = 'kniga_stone_chapters_v1';
+    const grid = document.getElementById('grid');
+    const topBar = document.getElementById('topBar');
+    const readerBox = document.getElementById('readerBox');
+    const readerPrefix = document.getElementById('readerPrefix');
+    const readerTitle = document.getElementById('readerTitle');
+    const readerContent = document.getElementById('readerContent');
+    const saveStatus = document.getElementById('saveStatus');
+    const exportBtn = document.getElementById('exportBtn');
+    const importBtn = document.getElementById('importBtn');
+    const importFile = document.getElementById('importFile');
+
+    let activeBtn = null;
+    let activeChapterNum = null;
+    let saveTimer = null;
+    const chapterButtons = new Map();
+
+    // Надёжное чтение из localStorage
+    function loadAllChapters() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return {};
+            const parsed = JSON.parse(raw);
+            return (parsed && typeof parsed === 'object') ? parsed : {};
+        } catch (err) {
+            console.error('Ошибка чтения данных:', err);
+            return {};
+        }
+    }
+
+    // Очистка пустых <br> в contenteditable, чтобы корректно работал :empty и сохранение
+    function getCleanText(el, trim = false) {
+        let text = el.innerText || '';
+        // Убираем одиночный технический перенос строки, который браузер ставит при стирании текста
+        if (text === '\n') text = '';
+        return trim ? text.trim() : text;
+    }
+
+    // Обновление внешнего вида плитки в сетке (номер + название + индикатор текста)
+    function updateButtonDisplay(num, chapterData) {
+        const btn = chapterButtons.get(num);
+        if (!btn) return;
+
+        const labelEl = btn.querySelector('.chapter-label');
+        const customTitle = chapterData?.title ? chapterData.title.trim() : '';
+        const hasText = Boolean(chapterData?.text && chapterData.text.trim().length > 0);
+
+        if (customTitle) {
+            labelEl.textContent = customTitle;
+            btn.classList.add('has-title');
+            btn.title = `Глава ${num}: ${customTitle}`;
+        } else {
+            labelEl.textContent = 'Без названия';
+            btn.classList.remove('has-title');
+            btn.title = `Глава ${num}`;
+        }
+
+        btn.classList.toggle('has-content', hasText);
+    }
+
+    // Мгновенное и надёжное сохранение текущей главы
+    function saveCurrentChapter() {
+        if (activeChapterNum === null) return;
+
+        // Если поле визуально пустое, сбрасываем внутренний HTML, чтобы не висел <br>
+        if (getCleanText(readerTitle, true) === '') readerTitle.innerHTML = '';
+        if (getCleanText(readerContent, true) === '') readerContent.innerHTML = '';
+
+        const titleVal = getCleanText(readerTitle, true);
+        const textVal = getCleanText(readerContent, false);
+
+        const allChapters = loadAllChapters();
+        allChapters[activeChapterNum] = {
+            title: titleVal,
+            text: textVal,
+            updatedAt: Date.now()
+        };
+
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(allChapters));
+            updateButtonDisplay(activeChapterNum, allChapters[activeChapterNum]);
+
+            saveStatus.textContent = 'Сохранено ✓';
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(() => {
+                saveStatus.textContent = '';
+            }, 1500);
+        } catch (err) {
+            console.error('Ошибка сохранения:', err);
+            saveStatus.style.color = '#e07a5f';
+            saveStatus.textContent = 'Ошибка памяти!';
+        }
+    }
+
+    // Построение сетки из 200 глав
+    function buildGrid() {
+        const allChapters = loadAllChapters();
+        grid.innerHTML = '';
+        chapterButtons.clear();
+
+        for (let i = 1; i <= TOTAL_CHAPTERS; i++) {
+            const btn = document.createElement('button');
+            btn.className = 'chapter-btn';
+            btn.type = 'button';
+
+            const numSpan = document.createElement('span');
+            numSpan.className = 'chapter-num';
+            numSpan.textContent = i;
+
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'chapter-label';
+
+            btn.appendChild(numSpan);
+            btn.appendChild(labelSpan);
+
+            btn.addEventListener('click', () => toggleChapter(btn, i));
+
+            grid.appendChild(btn);
+            chapterButtons.set(i, btn);
+            updateButtonDisplay(i, allChapters[i]);
+        }
+    }
+
+    function toggleChapter(btn, num) {
+        // Закрытие текущей главы
+        if (activeBtn === btn) {
+            saveCurrentChapter();
+            btn.classList.remove('active');
+            btn.style.removeProperty('--tx');
+            btn.style.removeProperty('--ty');
+            grid.classList.remove('reading-mode');
+            topBar.classList.remove('hidden');
+            readerBox.classList.remove('visible');
+            activeBtn = null;
+            activeChapterNum = null;
+            saveStatus.textContent = '';
+            return;
+        }
+
+        // Если была открыта другая глава — сохраняем её
+        if (activeChapterNum !== null) {
+            saveCurrentChapter();
+        }
+
+        const gridRect = grid.getBoundingClientRect();
+        const btnRect = btn.getBoundingClientRect();
+
+        const targetCenterX = gridRect.left + gridRect.width / 2;
+        const targetTopY = gridRect.top;
+
+        const currentCenterX = btnRect.left + btnRect.width / 2;
+        const currentTopY = btnRect.top;
+
+        btn.style.setProperty('--tx', `${targetCenterX - currentCenterX}px`);
+        btn.style.setProperty('--ty', `${targetTopY - currentTopY}px`);
+
+        const allChapters = loadAllChapters();
+        const saved = allChapters[num];
+
+        activeChapterNum = num;
+        readerPrefix.textContent = `Глава ${num}:`;
+        readerTitle.innerText = saved?.title || '';
+        readerContent.innerText = saved?.text || '';
+        saveStatus.textContent = '';
+
+        activeBtn = btn;
+        grid.classList.add('reading-mode');
+        topBar.classList.add('hidden');
+        btn.classList.add('active');
+        readerBox.classList.add('visible');
+    }
+
+    function handleInput() {
+        saveStatus.style.color = '#9ab88d';
+        saveStatus.textContent = 'Сохранение...';
+        // Сохраняем сразу, чтобы ни одна буква не пропала, и обновляем индикатор
+        saveCurrentChapter();
+    }
+
+    // При нажатии Enter в названии главы переводим курсор сразу в текст главы
+    readerTitle.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            readerContent.focus();
+        }
+    });
+
+    // Вставка чистого текста без чужого форматирования (шрифтов/цветов с других сайтов)
+    function handlePlainPaste(e) {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData('text/plain');
+        document.execCommand('insertText', false, text);
+    }
+
+    readerTitle.addEventListener('paste', handlePlainPaste);
+    readerContent.addEventListener('paste', handlePlainPaste);
+
+    readerTitle.addEventListener('input', handleInput);
+    readerContent.addEventListener('input', handleInput);
+
+    // Дополнительные страховки сохранения
+    readerTitle.addEventListener('blur', saveCurrentChapter);
+    readerContent.addEventListener('blur', saveCurrentChapter);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            saveCurrentChapter();
+        }
+    });
+    window.addEventListener('beforeunload', saveCurrentChapter);
+
+    // Экспорт резервной копии в JSON
+    exportBtn.addEventListener('click', () => {
+        saveCurrentChapter();
+        const data = localStorage.getItem(STORAGE_KEY) || '{}';
+        const blob = new Blob([data], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const dateStr = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `kniga-backup-${dateStr}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+
+    // Импорт резервной копии из JSON
+    importBtn.addEventListener('click', () => importFile.click());
+    importFile.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            try {
+                const parsed = JSON.parse(event.target.result);
+                if (parsed && typeof parsed === 'object') {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+                    buildGrid();
+                    alert('Резервная копия успешно загружена!');
+                } else {
+                    alert('Неверный формат файла.');
+                }
+            } catch {
+                alert('Не удалось прочитать файл бэкапа.');
+            }
+            importFile.value = '';
+        };
+        reader.readAsText(file);
+    });
+
+    // Запуск
+    buildGrid();
+</script>
+</body>
+</html>
