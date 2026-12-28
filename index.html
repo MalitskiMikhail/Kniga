@@ -311,6 +311,68 @@
             font-style: italic;
         }
 
+        /* Модальное окно для раздельного ввода Gist ID и токена */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            padding: 16px;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-box {
+            width: 100%;
+            max-width: 480px;
+            background: #1d1b19;
+            border: 1px solid var(--border-stone);
+            border-radius: 6px;
+            padding: 22px 24px;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
+            font-family: 'Segoe UI', Roboto, sans-serif;
+        }
+
+        .modal-title {
+            font-size: 1.05rem;
+            color: var(--accent-warm);
+            margin-bottom: 8px;
+        }
+
+        .modal-hint {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            margin-bottom: 14px;
+            line-height: 1.45;
+        }
+
+        .modal-input {
+            width: 100%;
+            background: #121110;
+            border: 1px solid var(--border-stone);
+            border-radius: 4px;
+            color: var(--text-main);
+            padding: 10px 12px;
+            font-size: 0.9rem;
+            margin-bottom: 16px;
+            outline: none;
+        }
+
+        .modal-input:focus {
+            border-color: var(--accent-warm);
+        }
+
+        .modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
         @media (max-width: 1100px) {
             body { padding: 32px 6vw; }
             .chapters-grid { grid-template-columns: repeat(5, 1fr); }
@@ -322,7 +384,8 @@
 <div class="container">
     <div class="top-bar" id="topBar">
         <span class="gist-status" id="gistStatus">Gist: не настроен</span>
-        <button class="tool-btn" id="gistConfigBtn" title="Указать Gist ID и Fine-grained PAT">Настроить Gist</button>
+        <button class="tool-btn" id="gistIdBtn" title="Задать или изменить ID Gist отдельно">Gist ID</button>
+        <button class="tool-btn" id="gistTokenBtn" title="Задать или изменить токен Gist отдельно">Токен Gist</button>
         <button class="tool-btn" id="gistSyncBtn" title="Подтянуть свежие главы из GitHub Gist">Обновить из Gist</button>
         <button class="tool-btn" id="exportBtn" title="Скачать резервную копию всех глав">Скачать бэкап (.json)</button>
         <button class="tool-btn" id="importBtn" title="Восстановить главы из файла">Загрузить бэкап</button>
@@ -346,10 +409,25 @@
     </div>
 </div>
 
+<div class="modal-backdrop" id="modalBackdrop" aria-hidden="true">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-title" id="modalTitle">Настройка</div>
+        <div class="modal-hint" id="modalHint"></div>
+        <input class="modal-input" id="modalInput" autocomplete="off" spellcheck="false">
+        <div class="modal-actions">
+            <button class="tool-btn" id="modalClearBtn" type="button">Очистить</button>
+            <button class="tool-btn" id="modalCancelBtn" type="button">Отмена</button>
+            <button class="tool-btn" id="modalSaveBtn" type="button">Сохранить</button>
+        </div>
+    </div>
+</div>
+
 <script>
     const TOTAL_CHAPTERS = 50;
     const STORAGE_KEY = 'kniga_stone_chapters_v1';
-    const GIST_CFG_KEY = 'kniga_gist_config_v1';
+    const GIST_ID_KEY = 'kniga_gist_id_v1';
+    const GIST_TOKEN_KEY = 'kniga_gist_token_v1';
+    const GIST_CFG_KEY = 'kniga_gist_config_v1'; // миграция со старого ключа
     const GIST_FILE_NAME = 'chapters.json';
     const GIST_DEBOUNCE_MS = 1500;
 
@@ -361,11 +439,20 @@
     const readerContent = document.getElementById('readerContent');
     const saveStatus = document.getElementById('saveStatus');
     const gistStatus = document.getElementById('gistStatus');
-    const gistConfigBtn = document.getElementById('gistConfigBtn');
+    const gistIdBtn = document.getElementById('gistIdBtn');
+    const gistTokenBtn = document.getElementById('gistTokenBtn');
     const gistSyncBtn = document.getElementById('gistSyncBtn');
     const exportBtn = document.getElementById('exportBtn');
     const importBtn = document.getElementById('importBtn');
     const importFile = document.getElementById('importFile');
+
+    const modalBackdrop = document.getElementById('modalBackdrop');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalHint = document.getElementById('modalHint');
+    const modalInput = document.getElementById('modalInput');
+    const modalClearBtn = document.getElementById('modalClearBtn');
+    const modalCancelBtn = document.getElementById('modalCancelBtn');
+    const modalSaveBtn = document.getElementById('modalSaveBtn');
 
     let activeBtn = null;
     let activeChapterNum = null;
@@ -374,21 +461,77 @@
     let gistDirty = false;
     let gistInFlight = false;
     let gistRerunNeeded = false;
+    let modalMode = null; // 'id' | 'token'
     const chapterButtons = new Map();
 
-    function getGistConfig() {
+    // Одноразовая миграция старого объекта настроек в два раздельных ключа
+    (function migrateLegacyGistConfig() {
         try {
-            const cfg = JSON.parse(localStorage.getItem(GIST_CFG_KEY) || 'null');
-            if (!cfg?.gistId || !cfg?.token) return null;
-            return { gistId: String(cfg.gistId).trim(), token: String(cfg.token).trim() };
+            const legacyRaw = localStorage.getItem(GIST_CFG_KEY);
+            if (!legacyRaw) return;
+            const legacy = JSON.parse(legacyRaw);
+            if (legacy?.gistId && !localStorage.getItem(GIST_ID_KEY)) {
+                localStorage.setItem(GIST_ID_KEY, String(legacy.gistId).trim());
+            }
+            if (legacy?.token && !localStorage.getItem(GIST_TOKEN_KEY)) {
+                localStorage.setItem(GIST_TOKEN_KEY, String(legacy.token).trim());
+            }
+            localStorage.removeItem(GIST_CFG_KEY);
         } catch {
-            return null;
+            // игнорируем повреждённый старый ключ
         }
+    })();
+
+    // Отдельная функция №1: Gist ID
+    function getGistId() {
+        return (localStorage.getItem(GIST_ID_KEY) || '').trim();
+    }
+
+    function setGistId(value) {
+        const clean = String(value || '').trim();
+        if (clean) {
+            localStorage.setItem(GIST_ID_KEY, clean);
+        } else {
+            localStorage.removeItem(GIST_ID_KEY);
+        }
+    }
+
+    // Отдельная функция №2: Токен Gist
+    function getGistToken() {
+        return (localStorage.getItem(GIST_TOKEN_KEY) || '').trim();
+    }
+
+    function setGistToken(value) {
+        const clean = String(value || '').trim();
+        if (clean) {
+            localStorage.setItem(GIST_TOKEN_KEY, clean);
+        } else {
+            localStorage.removeItem(GIST_TOKEN_KEY);
+        }
+    }
+
+    function getGistConfig() {
+        const gistId = getGistId();
+        const token = getGistToken();
+        if (!gistId || !token) return null;
+        return { gistId, token };
     }
 
     function setGistStatus(text, type = '') {
         gistStatus.textContent = text;
         gistStatus.className = 'gist-status ' + type;
+    }
+
+    function refreshConfigStatusHint() {
+        const hasId = Boolean(getGistId());
+        const hasToken = Boolean(getGistToken());
+        if (!hasId && !hasToken) {
+            setGistStatus('Gist: не заданы ID и токен', '');
+        } else if (!hasId) {
+            setGistStatus('Gist: нет ID (задайте «Gist ID»)', '');
+        } else if (!hasToken) {
+            setGistStatus('Gist: нет токена (задайте «Токен Gist»)', '');
+        }
     }
 
     function loadAllChapters() {
@@ -433,7 +576,7 @@
     async function pullFromGist({ keepalive = false } = {}) {
         const cfg = getGistConfig();
         if (!cfg) {
-            setGistStatus('Gist: не настроен', '');
+            refreshConfigStatusHint();
             return;
         }
 
@@ -727,21 +870,69 @@
         flushGistPush();
     });
 
-    // Настройка GitHub Gist
-    gistConfigBtn.addEventListener('click', () => {
-        const current = getGistConfig() || { gistId: '', token: '' };
-        const gistId = prompt('Введите ID приватного GitHub Gist:', current.gistId);
-        if (gistId === null) return;
-        const token = prompt('Введите Fine-grained PAT (с правом Gists: Read and write):', current.token);
-        if (token === null) return;
+    // Раздельные модальные окна (не сбиваются при переключении вкладок)
+    function openModal(mode) {
+        modalMode = mode;
+        if (mode === 'id') {
+            modalTitle.textContent = 'Gist ID';
+            modalHint.textContent = 'Вставьте только ID из ссылки gist.github.com/<логин>/<ID>. Токен не трогается.';
+            modalInput.type = 'text';
+            modalInput.value = getGistId();
+        } else {
+            modalTitle.textContent = 'Токен Gist';
+            modalHint.textContent = 'Вставьте Personal Access Token с правом на Gists. Gist ID не трогается.';
+            modalInput.type = 'password';
+            modalInput.value = getGistToken();
+        }
+        modalBackdrop.classList.add('open');
+        modalBackdrop.setAttribute('aria-hidden', 'false');
+        setTimeout(() => modalInput.focus(), 0);
+    }
 
-        localStorage.setItem(GIST_CFG_KEY, JSON.stringify({
-            gistId: gistId.trim(),
-            token: token.trim()
-        }));
-        pullFromGist();
+    function closeModal() {
+        modalMode = null;
+        modalBackdrop.classList.remove('open');
+        modalBackdrop.setAttribute('aria-hidden', 'true');
+    }
+
+    modalSaveBtn.addEventListener('click', () => {
+        if (modalMode === 'id') {
+            setGistId(modalInput.value);
+        } else if (modalMode === 'token') {
+            setGistToken(modalInput.value);
+        }
+        closeModal();
+        refreshConfigStatusHint();
+        if (getGistConfig()) {
+            pullFromGist();
+        }
     });
 
+    modalClearBtn.addEventListener('click', () => {
+        if (modalMode === 'id') {
+            setGistId('');
+        } else if (modalMode === 'token') {
+            setGistToken('');
+        }
+        closeModal();
+        refreshConfigStatusHint();
+    });
+
+    modalCancelBtn.addEventListener('click', closeModal);
+    modalBackdrop.addEventListener('click', (e) => {
+        if (e.target === modalBackdrop) closeModal();
+    });
+    modalInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            modalSaveBtn.click();
+        } else if (e.key === 'Escape') {
+            closeModal();
+        }
+    });
+
+    gistIdBtn.addEventListener('click', () => openModal('id'));
+    gistTokenBtn.addEventListener('click', () => openModal('token'));
     gistSyncBtn.addEventListener('click', () => pullFromGist());
 
     // Экспорт резервной копии в JSON
@@ -786,6 +977,7 @@
 
     // Запуск: локальная сетка сразу, затем подтягивание из Gist
     buildGrid();
+    refreshConfigStatusHint();
     pullFromGist();
 </script>
 </body>
