@@ -657,6 +657,8 @@
         gistDirty = false;
         setGistStatus('Gist: сохранение...', '');
 
+        let failed = false;
+
         try {
             const payload = JSON.stringify(loadAllChapters(), null, 2);
             const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, {
@@ -673,7 +675,14 @@
                     }
                 })
             });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+            if (!res.ok) {
+                if (res.status === 401 || res.status === 403) {
+                    // Останавливаем авто-повторы, чтобы не сжечь rate limit
+                    throw new Error(`HTTP ${res.status} (остановлено)`);
+                }
+                throw new Error(`HTTP ${res.status}`);
+            }
 
             setGistStatus('Gist: сохранено ✓', 'ok');
             if (activeChapterNum !== null) {
@@ -681,21 +690,25 @@
                 saveStatus.textContent = 'В Gist ✓';
             }
         } catch (err) {
+            failed = true;
             console.error('Ошибка сохранения в Gist:', err);
-            gistDirty = true;
-            setGistStatus('Gist: офлайн / ошибка', 'err');
+            setGistStatus(`Gist: ошибка (${err.message})`, 'err');
             if (activeChapterNum !== null) {
                 saveStatus.style.color = '#e07a5f';
                 saveStatus.textContent = 'Только локально';
             }
         } finally {
             gistInFlight = false;
-            if (gistRerunNeeded || gistDirty) {
+            // Повторяем только если во время успешного запроса пользователь снова печатал
+            if (!failed && gistRerunNeeded) {
                 gistRerunNeeded = false;
                 scheduleGistPush(GIST_DEBOUNCE_MS);
+            } else {
+                gistRerunNeeded = false;
             }
         }
     }
+
 
     function scheduleGistPush(delayMs = GIST_DEBOUNCE_MS) {
         const cfg = getGistConfig();
